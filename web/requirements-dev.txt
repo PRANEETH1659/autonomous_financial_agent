@@ -1,0 +1,5 @@
+# For running and testing on your PC only.
+-r requirements.txt
+uvicorn
+python-dotenv
+pytest

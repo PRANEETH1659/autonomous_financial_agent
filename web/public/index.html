@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial Research Agent</title>
+<meta name="description" content="Ask about stock prices, compare companies, research news or question a PDF report.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Financial Research Agent</h1>
+  <button id="clear" type="button" hidden>New chat</button>
+</header>
+
+<main id="chat" aria-live="polite">
+  <section id="welcome">
+    <h2>What do you want to look up?</h2>
+    <p>Live prices, company comparisons, news research, or questions about a report you upload.</p>
+    <ul id="examples">
+      <li><button type="button">TSLA</button></li>
+      <li><button type="button">Compare TSLA and NVDA</button></li>
+      <li><button type="button">Is NVDA up or down vs 3 months ago?</button></li>
+      <li><button type="button">Research Apple's AI plans</button></li>
+    </ul>
+  </section>
+</main>
+
+<form id="ask">
+  <p id="document" hidden><span></span> <button type="button">Remove</button></p>
+  <p id="notice" role="alert" hidden></p>
+  <div class="row">
+    <label class="upload" title="Text-based PDF, up to 4 MB">Add PDF<input id="file" type="file" accept="application/pdf"></label>
+    <textarea id="question" rows="1" maxlength="1000" placeholder="Ask about a company or stock" aria-label="Your question" autofocus></textarea>
+    <button id="send" type="submit">Ask</button>
+  </div>
+  <p class="small">Not financial advice. Answers can be wrong. Questions and PDF excerpts go to Google's or Groq's AI, and Google may use them to improve its products. Don't upload private files.</p>
+</form>
+
+<script src="/vendor/marked.js"></script>
+<script src="/vendor/purify.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
