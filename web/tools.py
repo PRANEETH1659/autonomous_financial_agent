@@ -133,7 +133,13 @@ def _get_stock_info_for_one(ticker: str) -> str:
     cap_currency = _SMALL_UNITS.get(currency, currency)
     sector = info.get('sector', 'N/A')
     industry = info.get('industry', 'N/A')
-    market_cap_display = _format_number(info.get('marketCap'))
+    market_cap = info.get('marketCap')
+    shares = info.get('sharesOutstanding')
+    # Yahoo sometimes leaves the market cap out. It is price x shares, but only
+    # when the price is in the main unit (not pence or cents).
+    if not market_cap and shares and current_price and currency == cap_currency:
+        market_cap = int(shares * current_price)
+    market_cap_display = _format_number(market_cap)
     trailing_pe = _format_number(info.get('trailingPE'))
     forward_pe = _format_number(info.get('forwardPE'))
     eps = _format_number(info.get('trailingEps'))
@@ -171,7 +177,7 @@ def _get_stock_info_for_one(ticker: str) -> str:
     summary = (
         f"Company: {company_name or normalized} ({normalized})\n"
         f"Sector: {sector}, Industry: {industry}\n"
-        f"Market Cap: {market_cap_display} {cap_currency}{_in_usd(info.get('marketCap'), cap_currency)}\n"
+        f"Market Cap: {market_cap_display} {cap_currency}{_in_usd(market_cap, cap_currency)}\n"
         f"Current Price: {current_price if current_price is not None else 'N/A'} {currency}\n"
         f"Valuation: Trailing P/E {trailing_pe}, Forward P/E {forward_pe}, EPS {eps}, Beta {beta}\n"
         f"Dividend Yield: {dividend_display}\n"
@@ -327,8 +333,9 @@ def _search_web(query: str) -> str:
                 title = res.get('title', 'No Title')
                 link = res.get('link', 'No Link')
                 snippet = res.get('snippet', 'No Snippet')
+                published = res.get('date', 'unknown')
                 formatted_results.append(
-                    f"Result {i+1}:\nTitle: {title}\nLink: {link}\nSnippet: {snippet}\n"
+                    f"Result {i+1}:\nTitle: {title}\nLink: {link}\nPublished: {published}\nSnippet: {snippet}\n"
                 )
 
         if not formatted_results:
@@ -583,13 +590,13 @@ def process_research(query: str):
     _report("✅ Search completed")
 
     # 2. Scrape
-    links = re.findall(r'Link:\s*(https?://\S+)', search_results)
+    links = re.findall(r'Link:\s*(https?://\S+)\nPublished: (.*)', search_results)
 
     if not links:
         return "No links found to research."
 
     raw_text = None
-    for link in links:
+    for link, published in links:
         _report(f"🌐 Scraping: {link}")
         scraped = scrape_website(link)
         if not scraped.startswith("Failed to retrieve") and not scraped.startswith("Error"):
@@ -616,4 +623,4 @@ def process_research(query: str):
     context = retrieve_context(query, k=4)
     _report("✅ Context retrieved")
 
-    return context[:2000]
+    return f"Source: {link}\nPublished: {published}\n\n{context[:2000]}"

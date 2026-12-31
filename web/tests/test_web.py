@@ -173,6 +173,22 @@ def test_claim_that_stays_unchecked_gets_a_warning(monkeypatch):
     assert "Please check" in ask("Tell me about SpaceX")[-1]["answer"]
 
 
+def test_missing_market_cap_is_worked_out(monkeypatch):
+    empty = pd.DataFrame(columns=["Open", "High", "Low", "Close"])
+    monkeypatch.setattr(tools, "_fetch_yf_data", lambda *a: (
+        {"longName": "X", "currentPrice": 50.0, "sharesOutstanding": 1000, "currency": "USD"}, empty))
+    assert "Market Cap: 50,000 USD" in tools.get_stock_summary("X")
+
+
+def test_research_gives_its_source_and_date(monkeypatch):
+    monkeypatch.setattr(tools, "_search_web", lambda q:
+                        "Result 1:\nTitle: T\nLink: https://example.com/a\nPublished: Jul 31, 2025\nSnippet: S\n")
+    monkeypatch.setattr(tools, "scrape_website", lambda url: "Apple plans to spend more on AI this year.")
+    tools.start_request(tools.RequestState())
+    found = tools.process_research.invoke("Apple AI")
+    assert found.startswith("Source: https://example.com/a\nPublished: Jul 31, 2025") and "spend more" in found
+
+
 def test_history_reaches_the_ai_but_is_limited():
     messages = [web.Message(role="user", content=f"q{i} " + "x" * 5000) for i in range(10)]
     text = web.format_history(messages)
