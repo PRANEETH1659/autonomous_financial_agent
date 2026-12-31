@@ -7,6 +7,7 @@ from langchain_groq import ChatGroq
 
 from tools import (
     get_stock_info,
+    get_price_history,
     perform_web_search,
     process_research,
     query_uploaded_document
@@ -80,10 +81,31 @@ def friendly_llm_error(exc: Exception) -> str | None:
         return ("The AI model behind this app is currently unavailable. "
                 "Please restart the app so it can pick a replacement, "
                 "or contact the owner if this keeps happening.")
-    if "429" in text or "rate_limit" in text.lower():
-        return ("The daily AI usage limit has been reached. "
-                "Please try again later.")
+    
+    low = text.lower()
+    if "429" in low or "rate_limit" in low:
+        if "per day" in low:
+            return ("The daily AI usage limit has been reached. "
+                    "Please try again later.")
+        return ("The AI has hit its short-term usage limit. "
+                "Please wait about a minute and ask again.")
     return None
+
+
+def per_minute_retry_delay(exc: Exception, cap: float = 20.0) -> float | None:
+    """Seconds to wait before retrying if `exc` is a per-minute (TPM/RPM) 429
+    worth retrying automatically, else None. Daily limits and long waits
+    (over `cap`) are not retried."""
+    text = str(exc)
+    if "429" not in text and "rate_limit" not in text.lower():
+        return None
+    if "per day" in text or "(TPD)" in text or "(RPD)" in text:
+        return None
+    m = re.search(r"try again in (?:(\d+)m)?(\d+(?:\.\d+)?)s", text)
+    if not m:
+        return 10.0
+    wait = int(m.group(1) or 0) * 60 + float(m.group(2)) + 1.0
+    return wait if wait <= cap else None
 
 
 GROQ_MODEL = resolve_groq_model(PREFERRED_GROQ_MODEL, st.secrets["GROQ_API_KEY"])
@@ -112,6 +134,10 @@ def get_rate_limits() -> dict[str, str]:
     return dict(_RATE_LIMITS)
 
 
+# Kept at module level so the eval harness can attach its own response hook
+# (to count 429 retries) without reaching into langchain-groq's internals.
+_http_client = httpx.Client(event_hooks={"response": [_capture_rate_limits]})
+
 llm = ChatGroq(
     model_name=GROQ_MODEL,
     temperature=0,
@@ -121,11 +147,12 @@ llm = ChatGroq(
     # thought into the message body, which the ReAct parser then reads as a
     # malformed Thought/Action block. "hidden" keeps the body to the answer only.
     reasoning_format="hidden",
-    http_client=httpx.Client(event_hooks={"response": [_capture_rate_limits]}),
+    http_client=_http_client,
 )
 
 tools = [
     get_stock_info,
+    get_price_history,
     perform_web_search,
     process_research,
     query_uploaded_document
@@ -165,6 +192,9 @@ IMPORTANT RULES:
 TOOL SELECTION (pick exactly one per step):
 * get_stock_info — any question about price, valuation, market cap, P/E, EPS,
   dividends, or performance of specific companies. Batch all tickers into ONE call.
+* get_price_history — how a stock moved over a past period ("vs 3 months ago",
+  "up or down since January", "YTD"). Action Input is ONE ticker, then the
+  period, e.g. "NVDA, 3mo". Never guess a past price from the 6-month change.
 * perform_web_search — quick factual/current-events questions answerable from
   headlines (e.g. "why did Tesla drop today").
 * process_research — when the user says "research", "deep dive", "analyze",

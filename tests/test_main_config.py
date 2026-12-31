@@ -10,6 +10,7 @@ up as a failing test instead of silent drift between the code and the
 docs/interview prep material describing it.
 """
 import httpx
+import pytest
 
 import main
 
@@ -30,10 +31,11 @@ class TestAgentConfig:
     def test_parsing_errors_are_handled_not_raised(self):
         assert main.agent_executor.handle_parsing_errors == "Please provide a Final Answer."
 
-    def test_all_four_tools_are_registered_with_expected_names(self):
+    def test_all_tools_are_registered_with_expected_names(self):
         names = {t.name for t in main.tools}
         assert names == {
             "get_stock_info",
+            "get_price_history",
             "perform_web_search",
             "process_research",
             "query_uploaded_document",
@@ -84,6 +86,22 @@ class TestFriendlyLlmError:
 
     def test_rate_limit(self):
         assert "limit" in main.friendly_llm_error(Exception("Error code: 429 - rate_limit_exceeded"))
+
+    def test_per_minute_limit_is_not_called_daily(self):
+        msg = main.friendly_llm_error(Exception(
+            "Error code: 429 - rate_limit_exceeded on tokens per minute (TPM): Please try again in 6.78s."))
+        assert "daily" not in msg
+
+    def test_per_day_limit_is_called_daily(self):
+        msg = main.friendly_llm_error(Exception(
+            "Error code: 429 - rate_limit_exceeded on requests per day (RPD): Please try again in 14m3s."))
+        assert "daily" in msg
+
+    def test_retry_delay(self):
+        tpm = Exception("429 rate_limit_exceeded tokens per minute (TPM) Please try again in 6.78s.")
+        assert main.per_minute_retry_delay(tpm) == pytest.approx(7.78)
+        assert main.per_minute_retry_delay(Exception("429 requests per day (RPD) try again in 14m3s")) is None
+        assert main.per_minute_retry_delay(Exception("boom")) is None
 
     def test_unrecognised_error_returns_none(self):
         assert main.friendly_llm_error(Exception("boom")) is None

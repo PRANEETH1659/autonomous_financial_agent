@@ -190,6 +190,62 @@ def get_stock_info(tickers: str) -> str:
     return "\n---\n".join(_get_stock_info_for_one(t) for t in ticker_list)
 
 
+_HISTORY_PERIODS = {"1mo", "3mo", "6mo", "1y", "2y", "5y", "ytd"}
+
+
+def summarize_price_history(ticker: str, period: str = "3mo") -> str:
+    """Compact, LLM-friendly price-history summary for one ticker: start and
+    end close, % change, high/low, and ~6 evenly spaced closes. Kept small on
+    purpose - the free Groq tier allows only 8k tokens/minute."""
+    normalized = validate_ticker(ticker)
+    if not normalized:
+        return f"Could not find valid stock data: '{ticker}' is not a valid ticker symbol format."
+    period = (period or "3mo").strip().lower()
+    if period not in _HISTORY_PERIODS:
+        return f"Unsupported period '{period}'. Use one of: {', '.join(sorted(_HISTORY_PERIODS))}."
+
+    try:
+        hist = yf.Ticker(normalized).history(period=period)
+    except Exception as e:
+        logger.warning("yfinance history failed for %s: %s", normalized, e)
+        return f"Error fetching price history for {normalized}: {e}"
+
+    # Drop the partial in-progress row (NaN OHLC) - see _get_stock_info_for_one.
+    hist = hist.dropna(subset=["Close"])
+    if hist.empty:
+        return f"No price history found for '{normalized}' over {period}."
+
+    closes = hist["Close"]
+    first, last = closes.iloc[0], closes.iloc[-1]
+    change = (last - first) / first * 100
+    direction = "INCREASED" if change > 0 else "DECREASED" if change < 0 else "UNCHANGED"
+    step = max(1, len(closes) // 6)
+    samples = ", ".join(
+        f"{d.strftime('%Y-%m-%d')}: {c:.2f}"
+        for d, c in list(closes.items())[::step]
+    )
+    return (
+        f"{normalized} price history over {period}:\n"
+        f"Start ({closes.index[0].strftime('%Y-%m-%d')}): {first:.2f}\n"
+        f"Latest ({closes.index[-1].strftime('%Y-%m-%d')}): {last:.2f}\n"
+        f"Change: {change:+.2f}% ({direction})\n"
+        f"Period high: {closes.max():.2f} ({closes.idxmax().strftime('%Y-%m-%d')}), "
+        f"low: {closes.min():.2f} ({closes.idxmin().strftime('%Y-%m-%d')})\n"
+        f"Sampled closes: {samples}"
+    )
+
+
+@tool
+def get_price_history(query: str) -> str:
+    """Price history and trend for ONE ticker over a past period: start vs latest
+    close, % change, high/low. Use for 'how has X moved', 'compared to 3 months
+    ago', 'up or down since...'. Input: 'TICKER, period' e.g. 'NVDA, 3mo';
+    period is one of 1mo, 3mo, 6mo, 1y, 2y, 5y, ytd (default 3mo). Does NOT
+    explain why the price moved."""
+    ticker, _, period = query.partition(",")
+    return summarize_price_history(ticker, period or "3mo")
+
+
 class SearchError(Exception):
     """Raised when a web search fails. Raised rather than returned as a string
     so st.cache_data does not cache the failure - a cached error would keep a

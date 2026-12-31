@@ -1,10 +1,12 @@
 import logging
 import re
+import time
 
 import streamlit as st
 from langchain_core.callbacks import BaseCallbackHandler
 
-from main import agent_executor, get_rate_limits, friendly_llm_error, GROQ_MODEL
+from main import (agent_executor, get_rate_limits, friendly_llm_error,
+                  per_minute_retry_delay, GROQ_MODEL)
 from tools import (
     get_stock_history,
     validate_ticker,
@@ -384,10 +386,23 @@ if prompt := st.chat_input("What would you like to research?"):
                 usage = TokenUsageTracker(st.session_state.token_stats)
 
                 try:
-                    response = agent_executor.invoke(
-                        {"input": prompt},
-                        config={"callbacks": [reporter, usage]},
-                    )
+                    try:
+                        response = agent_executor.invoke(
+                            {"input": prompt},
+                            config={"callbacks": [reporter, usage]},
+                        )
+                    except Exception as first_err:
+                        # Per-minute token limit: the budget refills in
+                        # seconds, so wait and retry once instead of failing.
+                        delay = per_minute_retry_delay(first_err)
+                        if delay is None:
+                            raise
+                        status.write(f"Rate-limited - retrying in {delay:.0f}s...")
+                        time.sleep(delay)
+                        response = agent_executor.invoke(
+                            {"input": prompt},
+                            config={"callbacks": [reporter, usage]},
+                        )
 
                     answer = response.get(
                         "output",
